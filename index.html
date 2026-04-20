@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Options Ladder</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0d0d0d;
+      color: #d0d0d0;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+    }
+
+    /* ---- header ---- */
+    #header {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      padding: 0.5rem 1rem;
+      background: #161616;
+      border-bottom: 1px solid #2a2a2a;
+      flex-wrap: wrap;
+    }
+
+    #spot { font-size: 1.05rem; font-weight: bold; color: #fff; }
+
+    .pnl-block { display: flex; gap: 1rem; font-size: 0.8rem; }
+    .pnl-item  { display: flex; flex-direction: column; }
+    .pnl-label { color: #555; font-size: 0.7rem; }
+    .pnl-val   { font-weight: bold; }
+    .pos  { color: #4caf50; }
+    .neg  { color: #f44336; }
+    .neu  { color: #888; }
+
+    #status { font-size: 0.75rem; color: #0f0; margin-left: auto; }
+    #status.disconnected { color: #f44; }
+
+    #toggle {
+      background: #222; border: 1px solid #444; color: #ccc;
+      padding: 0.25rem 0.75rem; cursor: pointer;
+      font-family: inherit; font-size: 0.8rem;
+    }
+    #toggle:hover { background: #333; }
+
+    /* ---- fills log ---- */
+    #fills-log {
+      font-size: 0.7rem;
+      color: #aaa;
+      max-width: 400px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ---- table ---- */
+    #ladder-wrap {
+      overflow-x: auto;
+      overflow-y: auto;
+      height: calc(100vh - 48px);
+    }
+
+    table { border-collapse: collapse; width: 100%; min-width: 800px; }
+
+    thead th {
+      position: sticky; top: 0;
+      background: #161616;
+      color: #666;
+      font-weight: normal;
+      padding: 3px 8px;
+      border-bottom: 1px solid #2a2a2a;
+      white-space: nowrap;
+    }
+
+    th.hd-call { color: #4a9eff; }
+    th.hd-put  { color: #ff6b6b; }
+    th.hd-mid  { color: #888; background: #161616; }
+
+    tbody tr { border-bottom: 1px solid #181818; }
+    tbody tr:hover { background: #1a1a1a; }
+    tbody tr.atm { background: #131f13; border-top: 1px solid #2a3f2a; border-bottom: 1px solid #2a3f2a; }
+
+    td {
+      padding: 3px 8px;
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    td.strike {
+      text-align: center;
+      color: #fff;
+      font-weight: bold;
+      background: #161616;
+      border-left: 1px solid #252525;
+      border-right: 1px solid #252525;
+    }
+
+    td.tpos-cell {
+      text-align: center;
+      background: #111;
+      border-right: 1px solid #252525;
+      font-size: 0.75rem;
+      color: #aaa;
+    }
+
+    td.call-bid, td.call-ask { color: #5aacff; cursor: pointer; }
+    td.put-bid,  td.put-ask  { color: #ff7b7b; cursor: pointer; }
+    td.call-bid:hover, td.call-ask:hover { background: #1a2a3a; }
+    td.put-bid:hover,  td.put-ask:hover  { background: #2a1a1a; }
+
+    td.theo { color: #f0c040; }
+    td.iv   { color: #666; }
+    td.vega { color: #8888cc; }
+    td.qty  { color: #555; }
+    td.to   { color: #888; font-size: 0.75rem; }
+
+    /* active quote = red background */
+    td.quoted { background: #3a0a0a !important; color: #ff4444 !important; }
+
+    /* expanded-only */
+    .exp { display: table-cell; }
+    body.simple .exp { display: none; }
+
+    /* ---- setup screen ---- */
+    #setup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      gap: 1.5rem;
+    }
+
+    #setup h1 { color: #fff; font-size: 1.2rem; font-weight: normal; letter-spacing: 0.1em; }
+
+    #setup select {
+      background: #1a1a1a; border: 1px solid #444;
+      color: #fff; padding: 0.5rem 1rem;
+      font-family: inherit; font-size: 1rem;
+      width: 260px; cursor: pointer;
+    }
+
+    #setup button {
+      background: #1a2a1a; border: 1px solid #4a9eff;
+      color: #4a9eff; padding: 0.5rem 2rem;
+      font-family: inherit; font-size: 0.9rem; cursor: pointer;
+      letter-spacing: 0.05em;
+    }
+    #setup button:hover { background: #1a3a1a; }
+    #setup-status { color: #888; font-size: 0.8rem; }
+
+    /* ---- qty modal ---- */
+    #modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.6);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #modal-overlay.visible { display: flex; }
+
+    #modal {
+      background: #1e1e1e;
+      border: 1px solid #444;
+      padding: 1.5rem;
+      width: 280px;
+    }
+    #modal h3 { color: #ccc; margin-bottom: 1rem; font-size: 0.9rem; font-weight: normal; }
+    .modal-field { margin-bottom: 0.75rem; }
+    .modal-field label { display: block; color: #666; font-size: 0.7rem; margin-bottom: 0.25rem; }
+    .modal-field input, .modal-field select {
+      width: 100%; background: #111; border: 1px solid #444;
+      color: #fff; padding: 0.4rem; font-family: inherit; font-size: 0.95rem;
+    }
+    .modal-field select option { background: #1e1e1e; }
+    #price-field.hidden { display: none; }
+    .modal-btns { display: flex; gap: 0.5rem; }
+    .modal-btns button {
+      flex: 1; padding: 0.4rem;
+      background: #2a2a2a; border: 1px solid #555;
+      color: #ccc; cursor: pointer; font-family: inherit;
+    }
+    .modal-btns button:hover { background: #333; }
+    #btn-confirm { border-color: #4a9eff; color: #4a9eff; }
+  </style>
+</head>
+<body class="simple">
+
+<div id="setup">
+  <h1>OPTIONS LADDER</h1>
+  <select id="expiry-select"><option>Loading expiries...</option></select>
+  <button id="btn-start">Start</button>
+  <div id="setup-status"></div>
+</div>
+
+<div id="header" style="display:none">
+  <div id="spot">BTC --</div>
+
+  <div class="pnl-block">
+    <div class="pnl-item">
+      <span class="pnl-label">EDGE (fills vs theo)</span>
+      <span class="pnl-val neu" id="pnl-edge">$0.00</span>
+    </div>
+    <div class="pnl-item">
+      <span class="pnl-label">INVENTORY (theo move)</span>
+      <span class="pnl-val neu" id="pnl-inventory">$0.00</span>
+    </div>
+    <div class="pnl-item">
+      <span class="pnl-label">REALIZED</span>
+      <span class="pnl-val neu" id="pnl-real">$0.00</span>
+    </div>
+    <div class="pnl-item">
+      <span class="pnl-label">TOTAL</span>
+      <span class="pnl-val neu" id="pnl-total">$0.00</span>
+    </div>
+  </div>
+
+  <div id="fills-log">--</div>
+  <div id="status" class="disconnected">Connecting...</div>
+  <button id="toggle">Expanded</button>
+</div>
+
+<div id="ladder-wrap" style="display:none">
+  <table>
+    <thead>
+      <tr>
+        <th class="exp hd-call">TO</th>
+        <th class="exp hd-call">Vega</th>
+        <th class="exp hd-call">IV%</th>
+        <th class="exp hd-call">BidQty</th>
+        <th class="hd-call">Bid</th>
+        <th class="exp hd-call">Theo</th>
+        <th class="hd-call">Ask</th>
+        <th class="exp hd-call">AskQty</th>
+        <th class="hd-mid">Strike</th>
+        <th class="exp hd-mid">Tpos</th>
+        <th class="hd-put">BidQty</th>
+        <th class="hd-put">Bid</th>
+        <th class="exp hd-put">Theo</th>
+        <th class="hd-put">Ask</th>
+        <th class="exp hd-put">AskQty</th>
+        <th class="exp hd-put">IV%</th>
+        <th class="exp hd-put">Vega</th>
+        <th class="exp hd-put">PTO</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<!-- qty modal -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h3 id="modal-title">Place order</h3>
+
+    <div class="modal-field">
+      <label>ORDER TYPE</label>
+      <select id="modal-order-type">
+        <option value="limit">Limit / GTC — rests on book</option>
+        <option value="ioc">IOC — fill available qty, cancel rest</option>
+        <option value="fok">FOK — fill all or cancel</option>
+        <option value="market">Market — fill at best available price</option>
+      </select>
+    </div>
+
+    <div class="modal-field" id="price-field">
+      <label>PRICE (USD)</label>
+      <input id="modal-price" type="number" min="0" step="0.01" />
+    </div>
+
+    <div class="modal-field">
+      <label>QUANTITY (contracts)</label>
+      <input id="modal-qty" type="number" min="0.1" step="0.1" />
+    </div>
+
+    <div class="modal-btns">
+      <button id="btn-cancel-modal">Cancel</button>
+      <button id="btn-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ---- state ----
+  let activeQuotes = {};
+  let pendingOrder = null;
+  let expanded     = false;
+
+  // ---- setup screen ----
+  const setupEl      = document.getElementById("setup");
+  const headerEl     = document.getElementById("header");
+  const ladderWrapEl = document.getElementById("ladder-wrap");
+  const expirySelect = document.getElementById("expiry-select");
+  const btnStart     = document.getElementById("btn-start");
+  const setupStatus  = document.getElementById("setup-status");
+
+  btnStart.addEventListener("click", () => {
+    const expiry = expirySelect.value;
+    if (!expiry) return;
+    setupStatus.textContent = `Loading ${expiry}...`;
+    btnStart.disabled = true;
+    ws.send(JSON.stringify({ action: "select_expiry", expiry }));
+  });
+
+  function showLadder() {
+    setupEl.style.display      = "none";
+    headerEl.style.display     = "flex";
+    ladderWrapEl.style.display = "block";
+  }
+
+  // ---- elements ----
+  const spotEl      = document.getElementById("spot");
+  const statusEl    = document.getElementById("status");
+  const tbody       = document.getElementById("tbody");
+  const toggleBtn   = document.getElementById("toggle");
+  const fillsLog    = document.getElementById("fills-log");
+  const overlay     = document.getElementById("modal-overlay");
+  const qtyInput    = document.getElementById("modal-qty");
+  const priceInput  = document.getElementById("modal-price");
+  const orderType   = document.getElementById("modal-order-type");
+  const priceField  = document.getElementById("price-field");
+  const modalTitle  = document.getElementById("modal-title");
+
+  // ---- toggle ----
+  toggleBtn.addEventListener("click", () => {
+    expanded = !expanded;
+    document.body.classList.toggle("simple", !expanded);
+    toggleBtn.textContent = expanded ? "Simple" : "Expanded";
+  });
+
+  // ---- modal ----
+  document.getElementById("btn-cancel-modal").addEventListener("click", closeModal);
+
+  // hide price field when market order selected
+  orderType.addEventListener("change", () => {
+    priceField.classList.toggle("hidden", orderType.value === "market");
+  });
+
+  document.getElementById("btn-confirm").addEventListener("click", () => {
+    const qty = parseFloat(qtyInput.value);
+    if (!qty || qty <= 0) return;
+
+    const otype = orderType.value;
+    const price = otype === "market"
+      ? pendingOrder.marketPrice   // server will use ask/bid accordingly
+      : parseFloat(priceInput.value);
+
+    if (otype !== "market" && (!price || price <= 0)) return;
+
+    ws.send(JSON.stringify({
+      action:     "place",
+      ...pendingOrder,
+      price,
+      qty,
+      order_type: otype,
+    }));
+    closeModal();
+  });
+
+  [qtyInput, priceInput].forEach(el => {
+    el.addEventListener("keydown", e => {
+      if (e.key === "Enter")  document.getElementById("btn-confirm").click();
+      if (e.key === "Escape") closeModal();
+    });
+  });
+
+  function openModal(order) {
+    pendingOrder = order;
+    const side  = order.side === "bid" ? "BID" : "ASK";
+    const type  = order.option_type === "call" ? "CALL" : "PUT";
+    modalTitle.textContent = `${side}  ${type}  ${order.strike.toLocaleString()}`;
+
+    // pre-fill price with market price
+    priceInput.value  = order.price.toFixed(2);
+    qtyInput.value    = "";
+    orderType.value   = "limit";
+    priceField.classList.remove("hidden");
+
+    overlay.classList.add("visible");
+    priceInput.focus();
+    priceInput.select();
+  }
+
+  function closeModal() {
+    overlay.classList.remove("visible");
+    pendingOrder = null;
+  }
+
+  // ---- click handler ----
+  tbody.addEventListener("click", e => {
+    const td = e.target.closest("td[data-instrument]");
+    if (!td) return;
+
+    const { instrument, strike, optionType, side, price } = td.dataset;
+    const key = `${instrument}:${side}`;
+
+    if (activeQuotes[key]) {
+      ws.send(JSON.stringify({ action: "cancel", instrument, side }));
+    } else {
+      openModal({
+        instrument,
+        strike:      parseFloat(strike),
+        option_type: optionType,
+        side,
+        price:       parseFloat(price),
+      });
+    }
+  });
+
+  // ---- formatting ----
+  function fmt(n, dec = 2) {
+    if (n === 0 || n === undefined) return "-";
+    return n.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function pnlClass(n) {
+    if (n > 0) return "pos";
+    if (n < 0) return "neg";
+    return "neu";
+  }
+
+  function fmtPnl(n) {
+    const sign = n >= 0 ? "+" : "";
+    return `${sign}$${fmt(Math.abs(n))}`;
+  }
+
+  // ---- render ----
+  function renderChain(rows, spot, quotes, pnl) {
+    activeQuotes = quotes;
+
+    const calls = {}, puts = {};
+    for (const r of rows) {
+      if (r.option_type === "call") calls[r.strike] = r;
+      else                          puts[r.strike]  = r;
+    }
+
+    const strikes = [...new Set(rows.map(r => r.strike))].sort((a, b) => a - b);
+    const atm = strikes.reduce((p, c) => Math.abs(c - spot) < Math.abs(p - spot) ? c : p, strikes[0]);
+
+    const html = strikes.map(strike => {
+      const c = calls[strike] || {};
+      const p = puts[strike]  || {};
+      const isAtm = strike === atm;
+
+      const cBidKey = `${c.instrument}:bid`;
+      const cAskKey = `${c.instrument}:ask`;
+      const pBidKey = `${p.instrument}:bid`;
+      const pAskKey = `${p.instrument}:ask`;
+
+      const cBidQ = quotes[cBidKey] ? "quoted" : "";
+      const cAskQ = quotes[cAskKey] ? "quoted" : "";
+      const pBidQ = quotes[pBidKey] ? "quoted" : "";
+      const pAskQ = quotes[pAskKey] ? "quoted" : "";
+
+      const tpos = c.tpos ?? 0;
+      const tposStr = tpos === 0 ? "-" : (tpos > 0 ? `+${fmt(tpos,1)}` : fmt(tpos,1));
+
+      const data = (inst, otype, s, price) =>
+        `data-instrument="${inst}" data-strike="${strike}" data-option-type="${otype}" data-side="${s}" data-price="${price}"`;
+
+      return `<tr${isAtm ? ' class="atm"' : ''}>
+        <td class="to exp">${fmt(c.to, 1)}</td>
+        <td class="vega exp">${fmt(c.vega)}</td>
+        <td class="iv exp">${fmt(c.mark_iv, 1)}</td>
+        <td class="qty exp">${fmt(c.bid_qty, 1)}</td>
+        <td class="call-bid ${cBidQ}" ${data(c.instrument, "call", "bid", c.bid)}>${fmt(c.bid)}</td>
+        <td class="theo exp">${fmt(c.theo)}</td>
+        <td class="call-ask ${cAskQ}" ${data(c.instrument, "call", "ask", c.ask)}>${fmt(c.ask)}</td>
+        <td class="qty exp">${fmt(c.ask_qty, 1)}</td>
+        <td class="strike">${strike.toLocaleString()}</td>
+        <td class="tpos-cell exp">${tposStr}</td>
+        <td class="qty">${fmt(p.bid_qty, 1)}</td>
+        <td class="put-bid ${pBidQ}" ${data(p.instrument, "put", "bid", p.bid)}>${fmt(p.bid)}</td>
+        <td class="theo exp">${fmt(p.theo)}</td>
+        <td class="put-ask ${pAskQ}" ${data(p.instrument, "put", "ask", p.ask)}>${fmt(p.ask)}</td>
+        <td class="qty exp">${fmt(p.ask_qty, 1)}</td>
+        <td class="iv exp">${fmt(p.mark_iv, 1)}</td>
+        <td class="vega exp">${fmt(p.vega)}</td>
+        <td class="to exp">${fmt(p.pto, 1)}</td>
+      </tr>`;
+    }).join("");
+
+    tbody.innerHTML = html;
+
+    // P&L
+    const edgeTotal = pnl.edge_realized + pnl.edge_unrealized;
+    document.getElementById("pnl-edge").textContent      = fmtPnl(edgeTotal);
+    document.getElementById("pnl-edge").className        = `pnl-val ${pnlClass(edgeTotal)}`;
+    document.getElementById("pnl-inventory").textContent = fmtPnl(pnl.inventory);
+    document.getElementById("pnl-inventory").className   = `pnl-val ${pnlClass(pnl.inventory)}`;
+    document.getElementById("pnl-real").textContent      = fmtPnl(pnl.realized);
+    document.getElementById("pnl-real").className        = `pnl-val ${pnlClass(pnl.realized)}`;
+    document.getElementById("pnl-total").textContent     = fmtPnl(pnl.total);
+    document.getElementById("pnl-total").className       = `pnl-val ${pnlClass(pnl.total)}`;
+  }
+
+  // ---- websocket with auto-reconnect ----
+  let ws, reconnectDelay = 1000;
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws/chain`);
+
+    ws.onopen = () => {
+      statusEl.textContent = "Live";
+      statusEl.className = "";
+      reconnectDelay = 1000;
+    };
+
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+
+      if (msg.type === "setup") {
+        expirySelect.innerHTML = msg.expiries
+          .map(ex => `<option value="${ex}">${ex}</option>`).join("");
+        btnStart.disabled = false;
+        return;
+      }
+
+      if (msg.type === "loading") {
+        setupStatus.textContent = `Subscribing to ${msg.expiry}...`;
+        return;
+      }
+
+      // chain payload — transition to ladder on first data
+      if (msg.spot) {
+        showLadder();
+        spotEl.textContent = `BTC  $${msg.spot.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+        renderChain(msg.rows, msg.spot, msg.quotes, msg.pnl);
+      }
+    };
+
+    ws.onclose = () => {
+      statusEl.textContent = `Reconnecting in ${reconnectDelay / 1000}s...`;
+      statusEl.className = "disconnected";
+      setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 30000); // cap at 30s
+    };
+
+    ws.onerror = () => ws.close();
+  }
+
+  connect();
+</script>
+</body>
+</html>
